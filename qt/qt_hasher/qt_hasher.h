@@ -52,15 +52,6 @@ public:
         // values the std implementation may provide
         return static_cast<std::size_t>(qHash(t, static_cast<QHashSeedType>(std::hash<int>{}(0))));
     }
-
-protected:
-    // prevent accidental slicing, or compilers complaining about a non-virtual dtor
-    QtHasherBase() = default;
-    ~QtHasherBase() = default;
-    QtHasherBase(const QtHasherBase &) = default;
-    QtHasherBase(QtHasherBase &&) = default;
-    QtHasherBase &operator=(const QtHasherBase &) = default;
-    QtHasherBase &operator=(QtHasherBase &&) = default;
 };
 
 } // namespace detail
