@@ -13,9 +13,9 @@
 #include <QtGlobal>
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <vector>
-#include <functional>
 
 namespace KDToolBox
 {
