@@ -26,7 +26,7 @@ QT_USE_NAMESPACE
 template<typename...>
 using void_t = void;
 
-using QHashSeedType = decltype(qHash(0)); // which is also the return type of qHash
+using QHashSeedType = decltype(qHash(0, 0)); // which is also the return type of qHash
 
 template<typename T, typename = void>
 class QtHasherBase
@@ -38,7 +38,12 @@ private:
 };
 
 template<typename T>
-class QtHasherBase<T, void_t<decltype(qHash(std::declval<const T &>()))>>
+class QtHasherBase<T, void_t<decltype(qHash(std::declval<const T &>()
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+                                            // Qt 5's 2-arg qHash is not SFINAE-friendly
+                                            , std::declval<QHashSeedType>()
+#endif
+                                            ))>>
 {
 public:
     using result_type = std::size_t;
