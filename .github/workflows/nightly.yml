@@ -20,7 +20,7 @@ jobs:
         config:
           - name: clang-tidy
             cmake_arg: '-DCMAKE_CXX_CLANG_TIDY=clang-tidy'
-            qt_version: "5.15"
+            qt_version: "6.6.0"
 
           - name: clazy
             cmake_arg: '-DCMAKE_CXX_COMPILER=clazy'

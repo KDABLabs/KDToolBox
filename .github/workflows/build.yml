@@ -25,8 +25,6 @@ jobs:
         compiler:
           - name: default
         config:
-          - qt_version: 5.15.2
-            macos_architectures: "x86_64"
           - qt_version: 6.6.2
             macos_architectures: "x86_64;arm64"
           - qt_version: 6.9.* # bump freely to latest
@@ -52,14 +50,6 @@ jobs:
               macos_architectures: "x86_64;arm64"
 
         exclude:
-          # There's no ARM binaries for Qt 5.15 via aqtinstall
-          - os: macos-latest
-            config:
-              qt_version: "5.15.2"
-          # Newer MSVC doesn't build with Qt 5 anymore: (qvector.h(960): error C2653: 'stdext': is not a class or namespace name)
-          - os: windows-latest
-            config:
-              qt_version: "5.15.2"
           # ld: framework 'AGL' not found (QTBUG-137687)
           - os: macos-latest
             config:
