@@ -41,9 +41,10 @@ template<typename T>
 class QtHasherBase<T, void_t<decltype(qHash(std::declval<const T &>()
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
                                             // Qt 5's 2-arg qHash is not SFINAE-friendly
-                                            , std::declval<QHashSeedType>()
+                                            ,
+                                            std::declval<QHashSeedType>()
 #endif
-                                            ))>>
+                                                ))>>
 {
 public:
     using result_type = std::size_t;
