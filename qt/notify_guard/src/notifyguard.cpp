@@ -375,16 +375,16 @@ Internal::SignalData::~SignalData()
         {
             const QVariant notifyValue = notifyValueProperty.read(target);
             const int parameterType = signal.parameterType(0);
-            if (!notifyValueProperty.isValid()
-                || (parameterType != QMetaType::QVariant && notifyValue.userType() != parameterType))
+            if (!notifyValueProperty.isValid() ||
+                (parameterType != QMetaType::QVariant && notifyValue.userType() != parameterType))
             {
-                qCWarning(cat) << "Error: Cannot read a value of the correct type for notify signal"
-                               << signal.name() << "on target" << target;
+                qCWarning(cat) << "Error: Cannot read a value of the correct type for notify signal" << signal.name()
+                               << "on target" << target;
                 break;
             }
 
-            const void *argument = parameterType == QMetaType::QVariant
-                ? static_cast<const void *>(&notifyValue) : notifyValue.constData();
+            const void *argument = parameterType == QMetaType::QVariant ? static_cast<const void *>(&notifyValue)
+                                                                        : notifyValue.constData();
             if (!signal.invoke(target, Qt::DirectConnection,
                                QGenericArgument(signal.parameterTypes().constFirst().data(), argument)))
             {

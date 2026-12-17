@@ -210,12 +210,12 @@ void NotifyGuardTest::test_sharedSignalRecursiveScopes()
         SharedSignalClass test;
         QSignalSpy spy(&test, &SharedSignalClass::changed);
         {
-            NotifyGuard outer = propertyFirst ? NotifyGuard(&test, "text")
-                                              : NotifyGuard(&test, &SharedSignalClass::changed);
+            NotifyGuard outer =
+                propertyFirst ? NotifyGuard(&test, "text") : NotifyGuard(&test, &SharedSignalClass::changed);
             QVERIFY(outer.isActive());
             {
-                NotifyGuard inner = propertyFirst ? NotifyGuard(&test, &SharedSignalClass::changed)
-                                                  : NotifyGuard(&test, "text");
+                NotifyGuard inner =
+                    propertyFirst ? NotifyGuard(&test, &SharedSignalClass::changed) : NotifyGuard(&test, "text");
                 QVERIFY(inner.isActive());
                 test.m_shortened = true;
             }
