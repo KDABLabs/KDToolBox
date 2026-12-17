@@ -9,9 +9,11 @@ property settings, classes with interdependent properties and classes
 where a single method may set change multiple properties at the
 same time.
 
-NotifyGuard requires the property to have a notify signal, and
-that the notify signal has either no or one argument that must
-then match the type of the property itself.
+NotifyGuard requires a notify signal with at most one argument. When
+constructed from a property name, an argument must match that property's
+type. When constructed from a signal, exactly one property using that signal
+must match the argument type, and its current value is passed to the signal.
+Other properties using that signal may have different types.
 
 A NotifyGuard can be constructed using a property name or using
 a pointer to a notify signal. In the first case, only the

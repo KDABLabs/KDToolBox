@@ -33,6 +33,11 @@ private Q_SLOTS:
     void test_setResetInRecursiveScope();
     void test_invalidGuards();
     void test_moveFrom();
+    void test_sharedSignalArgument();
+    void test_sharedSignalRecursiveScopes();
+    void test_invalidSignalArguments();
+    void test_nonComparableSignalArgument();
+    void test_variantSignalArgument();
 };
 
 struct CustomType
@@ -88,6 +93,219 @@ public:
     CustomType m_customProperty{0};
     NonComparableType m_nonComparable{0};
 };
+
+class SharedSignalClass : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool shortened READ shortened NOTIFY changed)
+    Q_PROPERTY(QString text MEMBER m_text NOTIFY changed)
+
+public:
+    bool shortened() const { return m_shortened; }
+    bool m_shortened = false;
+    QString m_text = QStringLiteral("full text");
+
+Q_SIGNALS:
+    void changed(const QString &text);
+};
+
+class InvalidSignalClass : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool flag READ flag NOTIFY missingMatch)
+    Q_PROPERTY(QString first MEMBER m_first NOTIFY duplicateMatch)
+    Q_PROPERTY(QString second MEMBER m_second NOTIFY duplicateMatch)
+
+public:
+    bool flag() const { return m_flag; }
+    bool m_flag = false;
+    QString m_first;
+    QString m_second;
+
+Q_SIGNALS:
+    void missingMatch(int value);
+    void duplicateMatch(const QString &value);
+    void tooManyArguments(int first, int second);
+};
+
+class NonComparableSignalClass : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(NonComparableType value READ value NOTIFY changed)
+    Q_PROPERTY(bool flag READ flag NOTIFY changed)
+
+public:
+    NonComparableType value() const { return m_value; }
+    bool flag() const { return m_flag; }
+    NonComparableType m_value{42};
+    bool m_flag = false;
+
+Q_SIGNALS:
+    void changed(NonComparableType value);
+};
+
+class DuplicateNonComparableSignalClass : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(NonComparableType first READ first NOTIFY changed)
+    Q_PROPERTY(NonComparableType second READ second NOTIFY changed)
+    Q_PROPERTY(bool flag READ flag NOTIFY changed)
+
+public:
+    NonComparableType first() const { return {1}; }
+    NonComparableType second() const { return {2}; }
+    bool flag() const { return false; }
+
+Q_SIGNALS:
+    void changed(NonComparableType value);
+};
+
+class VariantSignalClass : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(QVariant value MEMBER m_value NOTIFY changed)
+    Q_PROPERTY(bool flag READ flag NOTIFY changed)
+
+public:
+    bool flag() const { return m_flag; }
+    QVariant m_value = QStringLiteral("variant value");
+    bool m_flag = false;
+
+Q_SIGNALS:
+    void changed(const QVariant &value);
+};
+
+void NotifyGuardTest::test_sharedSignalArgument()
+{
+    SharedSignalClass test;
+    QSignalSpy spy(&test, &SharedSignalClass::changed);
+    {
+        NotifyGuard guard(&test, &SharedSignalClass::changed);
+        QVERIFY(guard.isActive());
+        test.m_shortened = true;
+    }
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.takeFirst().at(0).toString(), QStringLiteral("full text"));
+
+    {
+        NotifyGuard guard(&test, &SharedSignalClass::changed);
+        test.m_text = QStringLiteral("new text");
+        test.m_shortened = false;
+    }
+    QCOMPARE(spy.count(), 1);
+    QCOMPARE(spy.takeFirst().at(0).toString(), QStringLiteral("new text"));
+
+    {
+        NotifyGuard guard(&test, &SharedSignalClass::changed);
+        test.m_shortened = true;
+        test.m_shortened = false;
+    }
+    QVERIFY(spy.isEmpty());
+}
+
+void NotifyGuardTest::test_sharedSignalRecursiveScopes()
+{
+    for (bool propertyFirst : {true, false})
+    {
+        SharedSignalClass test;
+        QSignalSpy spy(&test, &SharedSignalClass::changed);
+        {
+            NotifyGuard outer =
+                propertyFirst ? NotifyGuard(&test, "text") : NotifyGuard(&test, &SharedSignalClass::changed);
+            QVERIFY(outer.isActive());
+            {
+                NotifyGuard inner =
+                    propertyFirst ? NotifyGuard(&test, &SharedSignalClass::changed) : NotifyGuard(&test, "text");
+                QVERIFY(inner.isActive());
+                test.m_shortened = true;
+            }
+            QVERIFY(spy.isEmpty());
+        }
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toString(), QStringLiteral("full text"));
+    }
+}
+
+void NotifyGuardTest::test_invalidSignalArguments()
+{
+    InvalidSignalClass test;
+    {
+        NotifyGuard guard(&test, &InvalidSignalClass::missingMatch);
+        QVERIFY(!guard.isActive());
+    }
+    {
+        NotifyGuard guard(&test, &InvalidSignalClass::duplicateMatch);
+        QVERIFY(!guard.isActive());
+    }
+    {
+        QSignalSpy spy(&test, &InvalidSignalClass::duplicateMatch);
+        {
+            NotifyGuard outer(&test, "first");
+            QVERIFY(outer.isActive());
+            {
+                NotifyGuard inner(&test, &InvalidSignalClass::duplicateMatch);
+                QVERIFY(!inner.isActive());
+                test.m_first = QStringLiteral("changed");
+            }
+            QVERIFY(spy.isEmpty());
+        }
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toString(), QStringLiteral("changed"));
+    }
+    {
+        NotifyGuard guard(&test, &InvalidSignalClass::tooManyArguments);
+        QVERIFY(!guard.isActive());
+    }
+}
+
+void NotifyGuardTest::test_nonComparableSignalArgument()
+{
+    qRegisterMetaType<NonComparableType>("NonComparableType");
+    NonComparableSignalClass test;
+    int count = 0;
+    int value = 0;
+    connect(&test, &NonComparableSignalClass::changed, &test, [&](NonComparableType argument) {
+        ++count;
+        value = argument.iValue;
+    });
+    {
+        NotifyGuard guard(&test, &NonComparableSignalClass::changed);
+        QVERIFY(guard.isActive());
+        test.m_flag = true;
+    }
+    QCOMPARE(count, 1);
+    QCOMPARE(value, 42);
+
+    DuplicateNonComparableSignalClass duplicate;
+    NotifyGuard duplicateGuard(&duplicate, &DuplicateNonComparableSignalClass::changed);
+    QVERIFY(!duplicateGuard.isActive());
+}
+
+void NotifyGuardTest::test_variantSignalArgument()
+{
+    VariantSignalClass test;
+    int count = 0;
+    QVariant value;
+    connect(&test, &VariantSignalClass::changed, &test, [&](const QVariant &argument) {
+        ++count;
+        value = argument;
+    });
+    {
+        NotifyGuard guard(&test, &VariantSignalClass::changed);
+        QVERIFY(guard.isActive());
+        test.m_flag = true;
+    }
+    QCOMPARE(count, 1);
+    QCOMPARE(value, QVariant(QStringLiteral("variant value")));
+
+    {
+        NotifyGuard guard(&test, "value");
+        QVERIFY(guard.isActive());
+        test.m_value = QVariant{};
+    }
+    QCOMPARE(count, 2);
+    QVERIFY(!value.isValid());
+}
 
 void NotifyGuardTest::test_noChange()
 {

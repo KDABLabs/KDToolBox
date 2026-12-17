@@ -44,6 +44,7 @@ struct SignalData
     SignalData() = default;
     ~SignalData();
     Q_DISABLE_COPY(SignalData)
+    QMetaProperty notifyValueProperty;
     bool contains(const QMetaProperty &property) const;
 };
 using SignalDataWPtr = std::weak_ptr<SignalData>;
@@ -132,6 +133,7 @@ NotifyGuard::NotifyGuard(QObject *target, const char *property, GuardOptions opt
     if (!m_signalData->contains(prop))
     {
         m_signalData->properties.push_back({prop, prop.read(target)});
+        m_signalData->notifyValueProperty = prop;
     }
 }
 
@@ -168,17 +170,45 @@ NotifyGuard::NotifyGuard(QObject *target, QMetaMethod notifySignal, NotifyGuard:
         return;
     }
 
+    const auto parameterCount = notifySignal.parameterCount();
+    if (parameterCount > 1)
+    {
+        qCWarning(cat) << "Error: Constructing NotifyGuard on signal" << notifySignal.name()
+                       << "with more than one parameter on target" << target;
+        return;
+    }
+
+    const int parameterType = parameterCount == 1 ? notifySignal.parameterType(0) : QMetaType::UnknownType;
+    if (parameterCount == 1 && parameterType == QMetaType::UnknownType)
+    {
+        qCWarning(cat) << "Error: Constructing NotifyGuard on signal" << notifySignal.name()
+                       << "with an unregistered parameter type on target" << target;
+        return;
+    }
+
     auto metaObject = target->metaObject();
 
-    auto data = getDataObject(target, notifySignal, options);
-
-    bool foundProperties = false;
+    QMetaProperty notifyValueProperty;
+    QVarLengthArray<QMetaProperty, 2> monitoredProperties;
     bool foundUncomparableProperties = false;
+
     for (int i = 0; i < metaObject->propertyCount(); ++i)
     {
         const auto property = metaObject->property(i);
         if (property.notifySignal() == notifySignal)
         {
+            if (parameterCount == 1 && parameterType == property.userType())
+            {
+                if (notifyValueProperty.isValid())
+                {
+                    qCWarning(cat) << "Error: Multiple properties (" << notifyValueProperty.name() << ","
+                                   << property.name() << ") have the matching type for notify signal"
+                                   << notifySignal.name() << "on target" << target;
+                    return;
+                }
+                notifyValueProperty = property;
+            }
+
             // check if the types are comparable
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
             if (property.metaType().isEqualityComparable())
@@ -186,11 +216,7 @@ NotifyGuard::NotifyGuard(QObject *target, QMetaMethod notifySignal, NotifyGuard:
             if (property.type() != QVariant::UserType || QMetaType::hasRegisteredComparators(property.userType()))
 #endif
             {
-                foundProperties = true;
-                if (!data->contains(property))
-                {
-                    data->properties.push_back({property, property.read(target)});
-                }
+                monitoredProperties.push_back(property);
             }
             else
             {
@@ -211,11 +237,20 @@ NotifyGuard::NotifyGuard(QObject *target, QMetaMethod notifySignal, NotifyGuard:
         }
     }
 
-    if (foundProperties)
+    if (parameterCount == 1 && !notifyValueProperty.isValid())
     {
-        m_signalData = std::move(data);
+        qCWarning(cat) << "Error: Constructing NotifyGuard on signal" << notifySignal.name()
+                       << "failed because no property using this signal matches its parameter type on target" << target;
+        return;
     }
-    else
+    if (parameterCount == 1 && !notifyValueProperty.isReadable())
+    {
+        qCWarning(cat) << "Error: Constructing NotifyGuard on signal" << notifySignal.name()
+                       << "failed because its matching property" << notifyValueProperty.name() << "is not readable";
+        return;
+    }
+
+    if (monitoredProperties.isEmpty())
     {
         if (foundUncomparableProperties)
         {
@@ -228,7 +263,22 @@ NotifyGuard::NotifyGuard(QObject *target, QMetaMethod notifySignal, NotifyGuard:
             qCWarning(cat) << "Error: Constructing NotifyGuard on signal" << notifySignal.name()
                            << "failed as there are no properties using this signal as a notification signal.";
         }
+        return;
     }
+
+    auto data = getDataObject(target, notifySignal, options);
+    if (parameterCount == 1)
+    {
+        data->notifyValueProperty = notifyValueProperty;
+    }
+    for (const auto &property : monitoredProperties)
+    {
+        if (!data->contains(property))
+        {
+            data->properties.push_back({property, property.read(target)});
+        }
+    }
+    m_signalData = std::move(data);
 }
 
 Internal::SignalDataSPtr getDataObject(QObject *target, QMetaMethod notifySignal, NotifyGuard::GuardOptions options)
@@ -322,9 +372,25 @@ Internal::SignalData::~SignalData()
             signal.invoke(target, Qt::DirectConnection);
         }
         else
-        { // one parameter of the same type as the property itself
-            signal.invoke(target, Qt::DirectConnection,
-                          QGenericArgument(signal.parameterTypes().constFirst().data(), currentValue.data()));
+        {
+            const QVariant notifyValue = notifyValueProperty.read(target);
+            const int parameterType = signal.parameterType(0);
+            if (!notifyValueProperty.isValid() ||
+                (parameterType != QMetaType::QVariant && notifyValue.userType() != parameterType))
+            {
+                qCWarning(cat) << "Error: Cannot read a value of the correct type for notify signal" << signal.name()
+                               << "on target" << target;
+                break;
+            }
+
+            const void *argument = parameterType == QMetaType::QVariant ? static_cast<const void *>(&notifyValue)
+                                                                        : notifyValue.constData();
+            if (!signal.invoke(target, Qt::DirectConnection,
+                               QGenericArgument(signal.parameterTypes().constFirst().data(), argument)))
+            {
+                qCWarning(cat) << "Error: Failed to invoke notify signal" << signal.name() << "on target" << target;
+                break;
+            }
         }
         qCDebug(cat) << "... emitted signal";
         break;
